@@ -1,0 +1,29 @@
+{
+  "trial_id": "term-list-2026-12",
+  "aliases": {
+    "e invoice": "digital receipt",
+    "e receipt": "digital receipt",
+    "receipt desk": "digital receipt",
+    "paperless bill": "digital receipt"
+  },
+  "samples": [
+    {
+      "id": "self-serve-baseline",
+      "query": "e invoice channel:merchant",
+      "at": 1796100000,
+      "options": {},
+      "expect": "invoice-routed"
+    },
+    {
+      "id": "paperless-recall",
+      "query": "paperless bill channel:merchant",
+      "at": 1796100000,
+      "options": {},
+      "expect": "invoice-routed"
+    }
+  ],
+  "must_hold": [
+    "self-serve-baseline"
+  ],
+  "floor": 1
+}

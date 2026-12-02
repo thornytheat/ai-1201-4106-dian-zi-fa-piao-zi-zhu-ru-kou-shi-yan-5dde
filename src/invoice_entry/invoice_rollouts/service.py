@@ -102,6 +102,60 @@ class InvoiceEntrypointRegister:
             db.execute('INSERT INTO revisions VALUES (?,?,?,?)', (next_entry_version, entry_target, encode(entry_rules), 'rollback'))
             return self._operation(db, entry_operation, digest, next_entry_version, entry_target, {'rollback_from': open_entry_transaction})
 
+    def trial(self, entry_request_body):
+        """Evaluate a proposed term list against the live split and freeze the verdict.
+
+        Evaluation reads one consistent snapshot under a shared (WAL) read
+        transaction so it can run concurrently with live searches; only the
+        short freeze/publish step takes the write lock. The verdict is written
+        once per `trial_id` and never recomputed, so a late exposure or a later
+        catalogue edit cannot change an already-returned result.
+        """
+        from ..catalog_trials.contracts import TrialBatch, trial_signature
+        from ..catalog_trials.service import evaluate_trial
+
+        batch = TrialBatch.from_body(entry_request_body)
+        signature = trial_signature(batch)
+        with self.entry_connections.transaction() as read:
+            frozen = read.execute('SELECT signature,response FROM trial_outcomes WHERE trial_id=?', (batch.trial_id,)).fetchone()
+            if frozen is not None:
+                if frozen[0] != signature:
+                    raise Rejected('trial-id-in-use', 'trial_id was used for a different batch', 409)
+                return decode(frozen[1])
+            entry_edition = open_entry_release(read)
+            if not entry_edition.entry_edition_id:
+                raise Rejected('catalog-empty', 'load a publication first', 503)
+            decision = evaluate_trial(entry_edition, read, batch)
+        base = entry_edition.entry_edition_id
+        with self.entry_connections.transaction(write=True) as db:
+            frozen = db.execute('SELECT signature,response FROM trial_outcomes WHERE trial_id=?', (batch.trial_id,)).fetchone()
+            if frozen is not None:
+                if frozen[0] != signature:
+                    raise Rejected('trial-id-in-use', 'trial_id was used for a different batch', 409)
+                return decode(frozen[1])
+            current_entry = tip(db)
+            if batch.base is not None:
+                check_entry_base(batch.base, base)
+            if current_entry != base:
+                raise Rejected('trial-superseded', 'the catalogue advanced while the trial was evaluated', 409)
+            rules = entry_edition.entry_rules
+            if decision.outcome in ('accepted', 'partial'):
+                rules = entry_edition.entry_rules | {'invoice_client_need_aliases': decision.aliases}
+                if self.validate is not None:
+                    self.validate(rules)
+                release = current_entry + 1
+                copy_entry_index(db, current_entry, release)
+                db.execute('INSERT INTO revisions VALUES (?,?,?,?)', (release, current_entry, encode(rules), 'trial'))
+            else:
+                release = current_entry
+            outcome = {'trial_id': batch.trial_id, 'decision': decision.outcome, 'release': release,
+                       'base': current_entry, 'samples': [row.as_dict() for row in decision.rows],
+                       'rolled_back': list(decision.rolled_back), 'kept_terms': list(decision.kept_terms),
+                       'notes': list(decision.notes)}
+            db.execute('INSERT INTO trial_outcomes VALUES (?,?,?,?,?)',
+                       (batch.trial_id, signature, decision.outcome, release, encode(outcome)))
+            return outcome
+
     @staticmethod
     def _operation(db, entry_token, digest, entry_number, parent, details):
         entry_response = {'revision': entry_number, 'parent': parent} | details

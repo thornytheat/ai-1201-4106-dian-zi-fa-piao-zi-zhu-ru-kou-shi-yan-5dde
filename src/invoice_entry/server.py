@@ -10,6 +10,7 @@ from .contracts import InvoiceEntrypointReader, Rejected, decode, encode, identi
 from .portal import ENTRY_LOOKUP, ENTRY_EXPOSURE_ENABLED
 
 ENTRY_PUBLISH, ENTRY_REVERT, EXPOSURE_PATH = '/api/releases', '/api/rollbacks', '/api/exposures'
+ENTRY_TRIAL = '/api/trials'
 
 
 class Credentials:
@@ -47,7 +48,7 @@ class Credentials:
 
 
 def routes():
-    writer = [ENTRY_PUBLISH, ENTRY_REVERT]
+    writer = [ENTRY_PUBLISH, ENTRY_REVERT, ENTRY_TRIAL]
     if ENTRY_EXPOSURE_ENABLED:
         writer += [EXPOSURE_PATH]
     return {'GET': ['/healthz', '/routes'], 'POST': [ENTRY_LOOKUP, *writer]}
@@ -115,7 +116,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         actions = {ENTRY_LOOKUP: lambda reader: self.engine.search(self.entry_request_body(), reader)}
-        mutations = {ENTRY_PUBLISH: self.engine.entry_registry.publish, ENTRY_REVERT: self.engine.entry_registry.rollback}
+        mutations = {ENTRY_PUBLISH: self.engine.entry_registry.publish, ENTRY_REVERT: self.engine.entry_registry.rollback,
+                     ENTRY_TRIAL: self.engine.entry_registry.trial}
         if ENTRY_EXPOSURE_ENABLED:
             mutations[EXPOSURE_PATH] = self.engine.entry_registry.exposure
         for resource, command in mutations.items():

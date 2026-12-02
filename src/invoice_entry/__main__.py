@@ -9,12 +9,14 @@ from .portal import ENTRY_EXPOSURE_ENABLED, InvoiceEntrypointDesk, TITLE
 from .server import make_server, routes
 
 SAMPLE = 'sample_data/field_catalog.json'
+TRIAL_SAMPLE = 'sample_data/trial.json'
 DEFAULT_DIR = 'var/catalog.sqlite'
 
 
-def demo(name):
+def demo(name, trial_name=TRIAL_SAMPLE):
     path = Path(name)
     entry_payload = decode(path.read_text(encoding='utf-8'))
+    trial_payload = decode(Path(trial_name).read_text(encoding='utf-8'))
     actor = InvoiceEntrypointReader(subject='walkthrough', roles=tuple(entry_payload['demo_roles']))
     with TemporaryDirectory() as folder:
         desk = InvoiceEntrypointDesk(Path(folder) / DEFAULT_DIR.rsplit('/', 1)[-1])
@@ -24,7 +26,8 @@ def demo(name):
         during = desk.search(entry_payload['request'] | {'request_id': 'try-during'}, actor)
         restore = desk.entry_registry.rollback(dict(base=updated['revision'], to=origin['revision'], operation_id='demo-restore'))
         after = desk.search(entry_payload['request'] | {'request_id': 'try-after'}, actor)
-    return dict(entry_initial=origin, normal=prior_entry_receipt, incident=updated, degraded=during, rollback=restore, recovered=after)
+        trial = desk.entry_registry.trial(trial_payload)
+    return dict(entry_initial=origin, normal=prior_entry_receipt, incident=updated, degraded=during, rollback=restore, recovered=after, trial=trial)
 
 
 def application(parser):
@@ -32,14 +35,16 @@ def application(parser):
     parser.add_argument('--subject', default='local-reader')
     parser.add_argument('--role', action='append', default=[])
     commands = parser.add_subparsers(required=True, dest='command')
-    for name, callback in {'demo': lambda args: demo(args.sample), 'seed': lambda args: InvoiceEntrypointDesk(args.db).seed(args.sample)}.items():
+    for name, callback in {'demo': lambda args: demo(args.sample, args.trial), 'seed': lambda args: InvoiceEntrypointDesk(args.db).seed(args.sample)}.items():
         command = commands.add_parser(name)
         command.add_argument('--sample', default=SAMPLE)
+        if name == 'demo':
+            command.add_argument('--trial', default=TRIAL_SAMPLE)
         command.set_defaults(handle=callback)
     endpoints = {'health': lambda args: InvoiceEntrypointDesk(args.db).health(), 'routes': lambda args: routes()}
     for name, callback in endpoints.items():
         commands.add_parser(name).set_defaults(handle=callback)
-    for name in ('request', 'publish', 'rollback', 'exposure'):
+    for name in ('request', 'publish', 'rollback', 'exposure', 'trial'):
         if name == 'exposure' and not ENTRY_EXPOSURE_ENABLED:
             continue
         command = commands.add_parser(name)
@@ -59,7 +64,8 @@ def document(args):
     if args.command == 'request':
         local = InvoiceEntrypointReader(args.subject, tuple(args.role) or ('public',))
         return app.search(instructions, local)
-    actions = {'publish': app.entry_registry.publish, 'rollback': app.entry_registry.rollback}
+    actions = {'publish': app.entry_registry.publish, 'rollback': app.entry_registry.rollback,
+               'trial': app.entry_registry.trial}
     if args.command == 'exposure':
         return app.entry_registry.exposure(instructions)
     return actions[args.command](instructions)

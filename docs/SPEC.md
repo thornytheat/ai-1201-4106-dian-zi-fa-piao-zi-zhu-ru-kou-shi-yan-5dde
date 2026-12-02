@@ -17,3 +17,16 @@
 
 
 `GET /healthz` 返回就绪状态和版本。`GET /routes` 返回已启用接口。读取请求须用 `application/json`，变更通过环境变量配置的操作员凭据授权。成功为 200，校验错误包含 `error` 与 `message`，过期游标和状态冲突为 409。
+
+## 检索词表试查
+
+`POST /api/trials` 提交一份候选检索词表（`aliases` 是完整替换的别名映射）、一组 `samples` 与 `must_hold` 样例，按当前线上分流条件（同一实验层、区间、份额、纪元、真实曝光与已熔断）逐条试查，再决定整批退回、部分上线还是整批上线。
+
+- `must_hold` 中的样例是必达样例：一旦某候选词使原本能自助开票的样例落到 `invoice-support`，该词不得生效。未声明的样例是召回探针，`floor` 规定至少有多少探针需由 `invoice-support` 转为 `invoice-routed`。
+- `decision` 取值：`accepted`（整批上线）、`partial`（仅让未伤及必达样例的词上线，`rolled_back` 列出被退回的词、`kept_terms` 列出上线的词）、`rejected`（整批退回，`release` 不变）。
+- 试查结论按 `trial_id` 一次性落库并冻结：晚到的曝光或后续目录发布都不会改变已返回的结论；相同 `trial_id` 携带不同内容返回 409 `trial-id-in-use`，评估期间目录前进返回 409 `trial-superseded`。
+- 试查复用线上分流条件但只读线上流量：它能看到线上已触发的熔断，试查自身触发的熔断只存在于该次评估的内存中，不写 `experiment_latches`，因此不会停掉线上实验。
+- `base` 可选，用于要求试查基于指定版本。
+
+示例请求见 `sample_data/trial.json`，可用 `python3 -m invoice_entry trial sample_data/trial.json` 运行。
+

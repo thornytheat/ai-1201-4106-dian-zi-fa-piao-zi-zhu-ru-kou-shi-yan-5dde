@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS exposures (
 );
 CREATE INDEX IF NOT EXISTS exposure_clock ON exposures(experiment,shown_at);
 CREATE TABLE IF NOT EXISTS experiment_latches (experiment TEXT PRIMARY KEY, tripped_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS trial_outcomes (
+  trial_id TEXT PRIMARY KEY, signature TEXT NOT NULL, decision TEXT NOT NULL,
+  release INTEGER NOT NULL, response TEXT NOT NULL
+);
 INSERT OR IGNORE INTO revisions VALUES (0, NULL, '{}', 'initial');
 """
 

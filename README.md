@@ -12,10 +12,11 @@
 PYTHONPATH=src python3 -m invoice_entry demo
 PYTHONPATH=src python3 -m invoice_entry seed
 PYTHONPATH=src python3 -m invoice_entry request sample_data/request.json
+PYTHONPATH=src python3 -m invoice_entry trial sample_data/trial.json
 PYTHONPATH=src python3 -m unittest
 ```
 
-`demo` 单次输出正常请求、增量变更、异常结果和回滚结果，使用临时目录。演示查询为 `e invoice channel:merchant`。入口暂停时给客服引导。真实曝光偏移达到阈值时，当前实验纪元持久化熔断。
+`demo` 单次输出正常请求、增量变更、异常结果和回滚结果，并附一次词表试查结论，使用临时目录。演示查询为 `e invoice channel:merchant`。入口暂停时给客服引导。真实曝光偏移达到阈值时，当前实验纪元持久化熔断。`trial` 用线上分流条件试查候选检索词表；若某词把原本能自助开票的必达样例送去客服则退回该词，仅当无法逐词修复时整批退回。
 
 容器启动后可查看服务状态及当前发布版。
 
@@ -25,6 +26,9 @@ curl -sf http://127.0.0.1:18205/healthz
 curl -sf http://127.0.0.1:18205/routes
 curl -sf http://127.0.0.1:18205/api/invoice/entry \
   -H 'Content-Type: application/json' --data-binary @sample_data/request.json
+curl -sf http://127.0.0.1:18205/api/trials \
+  -H "Authorization: Bearer $SERVICE_ADMIN_KEY" \
+  -H 'Content-Type: application/json' --data-binary @sample_data/trial.json
 ```
 
 `seed`、`request`、`publish`、`rollback`、`health`、`routes`、`serve` 可通过 `python3 -m invoice_entry --help` 查看。`--db` 指定持久化位置，默认 `var/catalog.sqlite`。Compose 数据存放在命名卷中，重建服务容器后仍有效。支持具备 pytest 的环境直接执行 `pytest -q`。
